@@ -32,13 +32,27 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 APP_NAME = "adbBridge"
-VERSION = "0.4.0"
-CREATE_NO_WINDOW = 0x08000000
-CONFIG_DIR = Path(os.environ.get("APPDATA", Path.home())) / APP_NAME
+VERSION = "0.4.1"
+IS_WINDOWS = sys.platform == "win32"
+
+# Windows needs CREATE_NO_WINDOW so no console flashes behind the GUI. On POSIX
+# there is no console to suppress and `creationflags` raises ValueError there,
+# so the argument is passed only where it exists.
+NO_WINDOW = {"creationflags": 0x08000000} if IS_WINDOWS else {}
+
+
+def _config_home() -> Path:
+    """Where persistent settings live: %APPDATA on Windows, XDG config elsewhere."""
+    if IS_WINDOWS:
+        return Path(os.environ.get("APPDATA", Path.home()))
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+
+
+CONFIG_DIR = _config_home() / APP_NAME
 CONFIG_FILE = CONFIG_DIR / "config.json"
 # The app was called PhoneBridge until 0.4.0. Its settings are migrated once so
 # the build folder, destination and transport are not silently lost.
-LEGACY_CONFIG_DIR = Path(os.environ.get("APPDATA", Path.home())) / "PhoneBridge"
+LEGACY_CONFIG_DIR = _config_home() / "PhoneBridge"
 LEGACY_CONFIG_FILE = LEGACY_CONFIG_DIR / "config.json"
 
 DEFAULT_DEST = "/sdcard/Download/adbBridge"
@@ -52,7 +66,22 @@ PHONE_FOLDERS = [
     ("Music", "/sdcard/Music"),
 ]
 
-MONO = ("Consolas", 9)
+# Font stacks per platform. Segoe/Consolas only exist on Windows; Tk silently
+# substitutes, which throws off the window-fit maths, so ask for real fonts.
+if IS_WINDOWS:
+    MONO = ("Consolas", 9)
+    MONO_BIG = ("Consolas", 14)
+    UI_BOLD = ("Segoe UI Semibold", 9)
+    UI_BOLD_10 = ("Segoe UI Semibold", 10)
+    UI_BOLD_15 = ("Segoe UI Semibold", 15)
+    UI_LIST_10 = ("Segoe UI", 10)
+else:
+    MONO = ("DejaVu Sans Mono", 9)
+    MONO_BIG = ("DejaVu Sans Mono", 14)
+    UI_BOLD = ("DejaVu Sans", 9, "bold")
+    UI_BOLD_10 = ("DejaVu Sans", 10, "bold")
+    UI_BOLD_15 = ("DejaVu Sans", 15, "bold")
+    UI_LIST_10 = ("DejaVu Sans", 10)
 PAD = 12
 
 # One line of "adb devices -l". The serial may contain spaces (adb appends
@@ -78,7 +107,7 @@ def run(cmd: list[str], timeout: int = 25) -> tuple[int, str]:
             capture_output=True,
             text=True,
             timeout=timeout,
-            creationflags=CREATE_NO_WINDOW,
+            **NO_WINDOW,
         )
         out = (p.stdout or "") + (p.stderr or "")
         return p.returncode, out.strip()
@@ -126,38 +155,53 @@ def save_config(cfg: dict) -> None:
 
 
 def find_adb() -> str | None:
+    exe = "adb.exe" if IS_WINDOWS else "adb"
     for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
         root = os.environ.get(env)
         if root:
-            cand = Path(root) / "platform-tools" / "adb.exe"
+            cand = Path(root) / "platform-tools" / exe
             if cand.is_file():
                 return str(cand)
     local = os.environ.get("LOCALAPPDATA")
     if local:
-        cand = Path(local) / "Android" / "Sdk" / "platform-tools" / "adb.exe"
+        cand = Path(local) / "Android" / "Sdk" / "platform-tools" / exe
         if cand.is_file():
             return str(cand)
-    for guess in (r"C:\Android\platform-tools\adb.exe", "/usr/bin/adb"):
-        if Path(guess).is_file():
-            return guess
-    return shutil.which("adb")
+    guesses = [
+        Path.home() / "Android" / "Sdk" / "platform-tools" / exe,
+        Path("/opt/android-sdk/platform-tools") / exe,
+    ]
+    if IS_WINDOWS:
+        guesses.append(Path(r"C:\Android\platform-tools") / "adb.exe")
+    else:
+        guesses.append(Path("/usr/bin/adb"))
+    for guess in guesses:
+        if guess.is_file():
+            return str(guess)
+    return shutil.which(exe)
 
 
 def find_aapt2() -> str | None:
     """Newest aapt2 in build-tools, used only to read an APK's package name."""
-    local = os.environ.get("LOCALAPPDATA")
+    exe = "aapt2.exe" if IS_WINDOWS else "aapt2"
     roots = []
+    for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        root = os.environ.get(env)
+        if root:
+            roots.append(Path(root) / "build-tools")
+    local = os.environ.get("LOCALAPPDATA")
     if local:
         roots.append(Path(local) / "Android" / "Sdk" / "build-tools")
+    roots.append(Path.home() / "Android" / "Sdk" / "build-tools")
     roots.append(Path(r"C:\Android\build-tools"))
     for root in roots:
         if not root.is_dir():
             continue
         versions = sorted((d for d in root.iterdir() if d.is_dir()), reverse=True)
         for v in versions:
-            exe = v / "aapt2.exe"
-            if exe.is_file():
-                return str(exe)
+            exe_path = v / exe
+            if exe_path.is_file():
+                return str(exe_path)
     return shutil.which("aapt2")
 
 
@@ -445,7 +489,7 @@ def enable_file_drop(root, sink) -> tuple[int, object] | None:
     Returns (hwnd, wndproc). The caller must keep the wndproc reference alive or
     Windows will jump into freed memory.
     """
-    if sys.platform != "win32":
+    if not IS_WINDOWS:
         return None
     import ctypes
     from ctypes import wintypes
@@ -539,7 +583,7 @@ def stream_to_phone(adb: str, serial: str, local: str, target: str, log,
 
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW)
+                                stderr=subprocess.PIPE, **NO_WINDOW)
     except Exception as exc:  # noqa: BLE001
         log(f"{name}: {exc}")
         return False
@@ -777,7 +821,7 @@ def _push_with_adb(adb: str, serial: str, local: str, target: str, log,
             [adb, "-s", serial, "push", local, target],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace",
-            creationflags=CREATE_NO_WINDOW,
+            **NO_WINDOW,
         )
         if active is not None:
             active.add(proc)
@@ -992,11 +1036,21 @@ class AdbBridge(tk.Tk):
 
     def _set_icon(self) -> None:
         ico = resource_path("app.ico")
-        if ico.is_file():
+        if IS_WINDOWS and ico.is_file():
             try:
                 self.iconbitmap(str(ico))
+                return
             except Exception:
                 pass
+        # X11/GTK wants a PhotoImage; the icon is already drawn with PIL for the
+        # tray, so reuse it. Keep a reference or Tk garbage-collects the image.
+        try:
+            from PIL import ImageTk
+
+            self._icon_photo = ImageTk.PhotoImage(build_icon_image(64))
+            self.iconphoto(True, self._icon_photo)
+        except Exception:
+            pass
 
     def _build_ui(self) -> None:
         style = ttk.Style(self)
@@ -1004,10 +1058,10 @@ class AdbBridge(tk.Tk):
             style.theme_use("vista")
         except Exception:
             pass
-        style.configure("Head.TLabel", font=("Segoe UI Semibold", 15))
+        style.configure("Head.TLabel", font=UI_BOLD_15)
         style.configure("Sub.TLabel", foreground="#666")
-        style.configure("Sect.TLabel", font=("Segoe UI Semibold", 9), foreground="#555")
-        style.configure("Go.TButton", font=("Segoe UI Semibold", 10))
+        style.configure("Sect.TLabel", font=UI_BOLD, foreground="#555")
+        style.configure("Go.TButton", font=UI_BOLD_10)
 
         outer = ttk.Frame(self, padding=PAD)
         outer.pack(fill="both", expand=True)
@@ -1446,7 +1500,7 @@ class AdbBridge(tk.Tk):
         self._pair_code = tk.StringVar()
         check = (win.register(self._pair_code_ok), "%P")
         entry = ttk.Entry(code_row, textvariable=self._pair_code, width=10,
-                          font=("Consolas", 14), validate="key", validatecommand=check)
+                          font=MONO_BIG, validate="key", validatecommand=check)
         entry.pack(side="left")
 
         self._pair_msg = ttk.Label(outer, text="", wraplength=460, justify="left")
@@ -1559,9 +1613,40 @@ class AdbBridge(tk.Tk):
     # ---------------- sending files ----------------
 
     def _enable_drop(self) -> None:
-        installed = enable_file_drop(self, self._drop_sink)
-        if installed:
-            self._drop_hwnd, self._drop_proc = installed
+        if IS_WINDOWS:
+            installed = enable_file_drop(self, self._drop_sink)
+            if installed:
+                self._drop_hwnd, self._drop_proc = installed
+            return
+        # Linux: tkdnd via tkinterdnd2. _require bolts the mixin onto a plain
+        # tk.Tk root, so no base-class change is needed.
+        try:
+            from tkinterdnd2 import DND_FILES, TkinterDnD
+
+            TkinterDnD._require(self)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"drag-and-drop unavailable, use click to choose: {exc}")
+            return
+        self._dnd_ok = False
+        for widget in (self.drop_zone, self):
+            try:
+                widget.drop_target_register(DND_FILES)
+                widget.dnd_bind("<<Drop>>", self._on_tkdnd_drop)
+                self._dnd_ok = True
+            except Exception:  # noqa: BLE001
+                pass
+        if not self._dnd_ok:
+            self.log("drag-and-drop unavailable, use click to choose")
+
+    def _on_tkdnd_drop(self, event) -> None:
+        # A normal Tk virtual-event callback (main thread, Tk already idle),
+        # unlike the Win32 window procedure — but keep the same discipline:
+        # record, and let the after-loop act.
+        try:
+            paths = list(self.tk.splitlist(event.data))
+        except Exception:  # noqa: BLE001
+            paths = [str(event.data)]
+        self._drop_sink(paths)
 
     def _drop_sink(self, paths: list[str]) -> None:
         # Called from the Windows message procedure, inside Tk's dispatch loop.
@@ -1630,7 +1715,7 @@ class AdbBridge(tk.Tk):
 
         list_frame = ttk.Frame(outer)
         list_frame.pack(fill="both", expand=True, pady=8)
-        listing = tk.Listbox(list_frame, height=14, width=48, font=("Segoe UI", 10),
+        listing = tk.Listbox(list_frame, height=14, width=48, font=UI_LIST_10,
                              activestyle="none", selectmode="extended")
         listing.pack(side="left", fill="both", expand=True)
         bar = ttk.Scrollbar(list_frame, command=listing.yview)
@@ -1904,7 +1989,7 @@ class AdbBridge(tk.Tk):
                 p = subprocess.Popen(
                     cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     text=True, encoding="utf-8", errors="replace",
-                    creationflags=CREATE_NO_WINDOW,
+                    **NO_WINDOW,
                 )
                 assert p.stdout is not None
                 for line in p.stdout:
@@ -1988,12 +2073,16 @@ class AdbBridge(tk.Tk):
         self.q.put(("ui_quit", None))
 
     def minimize_to_tray(self) -> None:
+        if not getattr(self, "tray", None):
+            # No tray icon to come back from: hiding the window would lose the
+            # app. Minimise to the desktop's taskbar/window list instead.
+            self.iconify()
+            return
         self.withdraw()
-        if getattr(self, "tray", None):
-            try:
-                self.tray.notify("Still running in the tray.", APP_NAME)
-            except Exception:
-                pass
+        try:
+            self.tray.notify("Still running in the tray.", APP_NAME)
+        except Exception:
+            pass
 
     def show_window(self) -> None:
         self.deiconify()
@@ -2022,7 +2111,7 @@ class AdbBridge(tk.Tk):
 # --------------------------------------------------------------------------
 
 def main() -> None:
-    if sys.platform == "win32":
+    if IS_WINDOWS:
         # Tk 9 does its own DPI handling. Forcing system-DPI awareness on top of
         # it made ttk buttons measure their label a glyph short at 175% scaling
         # and clip the last letter, so the default here is to leave it alone.
@@ -2042,7 +2131,12 @@ def main() -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--make-icon":
-        save_ico(sys.argv[2] if len(sys.argv) > 2 else "app.ico")
-        print("icon written")
+        # .ico for Windows, .png for the Linux desktop entry.
+        out = sys.argv[2] if len(sys.argv) > 2 else ("app.ico" if IS_WINDOWS else "app.png")
+        if out.lower().endswith(".png"):
+            build_icon_image(256).save(out)
+        else:
+            save_ico(out)
+        print(f"icon written: {out}")
     else:
         main()

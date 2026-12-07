@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Build the Linux adbBridge binary with PyInstaller.
+#
+# Produces dist/adbBridge (one file, no Python needed on the target machine)
+# plus app.png for the desktop entry.
+#
+# Requires: python3-venv, python3-tk, and a network for the first run
+# (creates .venv and installs requirements.txt + pyinstaller).
+
+set -euo pipefail
+cd "$(dirname "$0")"
+
+if [ ! -x .venv/bin/python ]; then
+    echo "Creating venv (.venv)…"
+    python3 -m venv --system-site-packages .venv   # keep system Tk + Tcl
+fi
+.venv/bin/pip install -q --upgrade pip
+.venv/bin/pip install -q -r requirements.txt pyinstaller
+
+echo "Generating app.png…"
+.venv/bin/python adbbridge.py --make-icon app.png
+
+echo "Building (this takes a minute or two)…"
+.venv/bin/python -m PyInstaller --noconfirm --clean adbbridge-linux.spec
+
+if [ ! -x dist/adbBridge ]; then
+    echo "ERROR: build finished but dist/adbBridge is missing." >&2
+    exit 1
+fi
+
+echo
+echo "Done: dist/adbBridge"
+echo "Install for the desktop (optional):"
+echo "    sudo cp dist/adbBridge /usr/local/bin/ && sudo cp app.png /usr/share/icons/hicolor/256x256/apps/adbBridge.png && sudo cp adbBridge.desktop /usr/share/applications/"

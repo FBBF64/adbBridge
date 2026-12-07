@@ -127,9 +127,38 @@ doing the same thing.
 
 Produces `dist\adbBridge.exe`, a single file you can copy anywhere.
 
+## Running on Linux
+
+Same app, same phone-side steps — everything above applies unchanged.
+
+From source:
+
+    python3 -m venv --system-site-packages .venv   # keep the distro's Tk
+    .venv/bin/pip install -r requirements.txt
+    .venv/bin/python adbbridge.py
+
+Or build the single-file binary:
+
+    ./build_linux.sh        # produces dist/adbBridge
+
+Needs `adb` on PATH or in `~/Android/Sdk/platform-tools` (or `ANDROID_HOME` set).
+`aapt2` (Android build-tools) is optional: without it the version line and
+**Launch app** after an install are skipped; everything else works.
+
+Linux notes:
+
+- Drag-and-drop uses `tkdnd` (via `tkinterdnd2`) instead of the Win32 drop
+  target; if it is unavailable the app says so and click-to-choose still works.
+- The tray uses AppIndicator/XEmbed through `pystray`. On a desktop without a
+  tray, **Minimize to tray** and the X button minimise to the taskbar instead,
+  so the window can never get lost.
+- X11 sessions are the supported target (tested on Cinnamon). Under Wayland,
+  Tk runs through XWayland and tray/drag-and-drop behaviour varies.
+
 ## Where it keeps things
 
-    %APPDATA%\adbBridge\config.json
+    %APPDATA%\adbBridge\config.json          (Windows)
+    ~/.config/adbBridge/config.json          (Linux)
 
 Build folder, chosen phone, destination folder, adb path. Delete it to start fresh.
 
@@ -205,6 +234,12 @@ Every device path is now quoted through `shq()` — `stat`, `ls`, `mkdir`, `rm` 
 `cat >` target.
 
 ## Status
+
+v0.4.1 — Linux port. Same app on X11 desktops: `build_linux.sh` produces
+`dist/adbBridge`, settings live in `~/.config/adbBridge`. Drag-and-drop moves
+from the Win32 drop target to `tkdnd`, the tray to AppIndicator, and the fonts
+to DejaVu; the adb side (streaming, completion-by-size, pairing, dedupe) is
+unchanged and was re-verified against a real phone on Linux.
 
 v0.4.0 — renamed from PhoneBridge, and a Refresh button for the build list.
 

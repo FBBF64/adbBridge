@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=adbBridge
+Comment=Phone and PC, one click (adb file transfer)
+Exec=adbBridge
+Icon=adbBridge
+Terminal=false
+Categories=Utility;FileTransfer;
+Keywords=adb;android;phone;transfer;apk;

@@ -1,0 +1,4 @@
+# Runtime deps for adbBridge on Linux (tkinter comes from the distro: python3-tk)
+pillow
+pystray
+tkinterdnd2
