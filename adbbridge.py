@@ -154,6 +154,175 @@ def save_config(cfg: dict) -> None:
         pass
 
 
+# --------------------------------------------------------------------------
+# releases - the only part of the app that touches the internet, and only
+# when the user presses "Check for updates". Nothing is sent up: this reads.
+# --------------------------------------------------------------------------
+
+# Change this (or set ADDBRIDGE_REPO) to follow your own fork's releases.
+RELEASE_REPO = (os.environ.get("ADDBRIDGE_REPO") or "FBBF64/adbBridge").strip("/")
+RELEASES_PAGE = f"https://github.com/{RELEASE_REPO}/releases"
+
+
+def version_parts(tag: str) -> tuple[int, ...]:
+    """'v0.4.1' or '0.4.1-beta' -> (0, 4, 1). A non-numeric piece ends the parse."""
+    core = re.sub(r"^[vV]", "", (tag or "").strip()).split("-")[0]
+    parts: list[int] = []
+    for chunk in core.split("."):
+        if not chunk.isdigit():
+            break
+        parts.append(int(chunk))
+    return tuple(parts) or (0,)
+
+
+def is_newer(tag: str, than: str = VERSION) -> bool:
+    """Compare release tags as numbers, so '0.10.0' beats '0.9.0'."""
+    a, b = version_parts(tag), version_parts(than)
+    width = max(len(a), len(b))
+    return a + (0,) * (width - len(a)) > b + (0,) * (width - len(b))
+
+
+def github_token() -> str | None:
+    """
+    A token is only needed when the repo is private. It is taken from the
+    environment, or from an `gh` that is already signed in on this machine,
+    used for one request and never written to disk.
+    """
+    for var in ("ADDBRIDGE_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
+        value = (os.environ.get(var) or "").strip()
+        if value:
+            return value
+    code, out = run(["gh", "auth", "token"], timeout=8)
+    if code == 0:
+        for line in reversed(out.splitlines()):
+            if line.strip():
+                return line.strip()
+    return None
+
+
+def _api_release(url: str, token: str | None) -> tuple[bool, object]:
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"{APP_NAME}/{VERSION}",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            return True, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return False, f"HTTP {exc.code}"
+    except Exception as exc:  # noqa: BLE001 - offline, DNS, TLS, proxy
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def _gh_release() -> tuple[bool, object]:
+    """Last resort for a private repo: ask `gh`, which is already authenticated."""
+    code, out = run(["gh", "api", f"repos/{RELEASE_REPO}/releases/latest"], timeout=20)
+    if code != 0:
+        # gh prints a JSON blob and then a short human line; the line is what to show.
+        for line in reversed(out.splitlines()):
+            text = line.strip()
+            if text and text[0] not in '{["' and len(text) < 120:
+                return False, text
+        return False, f"gh exited {code}"
+    try:
+        return True, json.loads(out)
+    except Exception:
+        return False, "gh returned no JSON"
+
+
+def update_error_hint(reason: str) -> str:
+    """Turn a raw failure into one readable line for the Activity log."""
+    text = str(reason or "").strip()
+    lowered = text.lower()
+    if "404" in lowered:
+        return (f"{text} - the releases of {RELEASE_REPO} are not visible without a token. "
+                "This is normal while the repo is private.")
+    if "403" in lowered:
+        return f"{text} - GitHub rate-limits anonymous release checks; try again later."
+    if "timed out" in lowered or "timeout" in lowered:
+        return f"{text} - GitHub did not answer in time. Check the connection."
+    if "name or service not known" in lowered or "getaddrinfo" in lowered or "temporary failure" in lowered:
+        return f"{text} - no internet right now. Transfers are unaffected."
+    return text or "no answer from GitHub"
+
+
+def latest_release() -> dict:
+    """
+    Newest published release as a plain dict. Never raises: a failed check comes
+    back as {"ok": False, "error": "..."} so the window can say so in words.
+    """
+    api = f"https://api.github.com/repos/{RELEASE_REPO}/releases/latest"
+    ok, data = _api_release(api, None)
+    via = "github.com"
+
+    if not ok and str(data) in ("HTTP 401", "HTTP 403", "HTTP 404"):
+        # 404 on a repo that exists means it is private; 403 is usually rate-limiting.
+        token = github_token()
+        if token:
+            ok, data = _api_release(api, token)
+            via = "github.com (token)"
+        if not ok:
+            ok, data = _gh_release()
+            via = "gh cli"
+
+    if not ok:
+        return {"ok": False, "error": str(data), "via": via}
+
+    data = data or {}
+    tag = (data.get("tag_name") or "").strip()
+    return {
+        "ok": True,
+        "tag": tag,
+        "name": (data.get("name") or tag).strip(),
+        "url": data.get("html_url") or RELEASES_PAGE,
+        "prerelease": bool(data.get("prerelease")),
+        "published": (data.get("published_at") or "")[:10],
+        "notes": (data.get("body") or "").strip(),
+        "assets": [
+            {
+                "name": a.get("name") or "file",
+                "size": int(a.get("size") or 0),
+                "url": a.get("browser_download_url") or "",
+            }
+            for a in (data.get("assets") or [])
+        ],
+        "newer": bool(tag) and is_newer(tag),
+        "via": via,
+    }
+
+
+def open_in_browser(url: str) -> bool:
+    """Hand a URL to the desktop's default browser. True if the attempt went out."""
+    if not url:
+        return False
+    try:
+        import webbrowser
+
+        return bool(webbrowser.open(url))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def via_note(via: str) -> str:
+    """Say how the check reached GitHub, without leaking implementation words."""
+    if via == "github.com (token)":
+        return "Checked github.com using a GitHub sign-in already on this computer."
+    if via == "gh cli":
+        return "Checked github.com through the gh command on this computer."
+    if via == "github.com":
+        return "Checked github.com. No sign-in was used."
+    return f"Checked {via}." if via else "Checked github.com."
+
+
 def find_adb() -> str | None:
     exe = "adb.exe" if IS_WINDOWS else "adb"
     for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
@@ -1068,8 +1237,23 @@ class AdbBridge(tk.Tk):
         outer = ttk.Frame(self, padding=PAD)
         outer.pack(fill="both", expand=True)
 
-        ttk.Label(outer, text=APP_NAME, style="Head.TLabel").pack(anchor="w")
-        ttk.Label(outer, text="Phone and PC, one click.", style="Sub.TLabel").pack(anchor="w", pady=(0, 10))
+        head = ttk.Frame(outer)
+        head.pack(fill="x")
+
+        # Title on the left, the update check pinned to the top-right corner.
+        head_left = ttk.Frame(head)
+        head_left.pack(side="left", fill="x", expand=True)
+        ttk.Label(head_left, text=APP_NAME, style="Head.TLabel").pack(anchor="w")
+        ttk.Label(head_left, text="Phone and PC, one click.", style="Sub.TLabel").pack(anchor="w", pady=(0, 10))
+
+        head_right = ttk.Frame(head)
+        head_right.pack(side="right", anchor="ne")
+        self.update_btn = ttk.Button(head_right, text="Check for updates",
+                                     command=self.check_updates)
+        self.update_btn.pack(anchor="e")
+        self.update_status = ttk.Label(head_right, text="", style="Sub.TLabel")
+        self.update_status.pack(anchor="e", pady=(3, 0))
+        self._restore_update_note()
 
         # --- device ---
         dev_box = ttk.LabelFrame(outer, text=" Device ", padding=10)
@@ -1261,6 +1445,8 @@ class AdbBridge(tk.Tk):
                     self._on_progress(payload)
                 elif kind == "pair_result":
                     self._on_pair_result(payload)
+                elif kind == "update":
+                    self._on_update(payload)
                 elif kind == "pair_found":
                     self._on_pair_found(payload)
                 elif kind == "ui_show":
@@ -2041,6 +2227,133 @@ class AdbBridge(tk.Tk):
             self.log_threadsafe(f"launched {pkg}")
 
         threading.Thread(target=work, daemon=True).start()
+
+    # ---------------- updates ----------------
+
+    def _restore_update_note(self) -> None:
+        """Show the last known result from config; never goes online by itself."""
+        tag = self.cfg.get("latest_release")
+        stamp = self.cfg.get("update_checked")
+        if not tag or not stamp:
+            return
+        try:
+            when = human_time(float(stamp))
+        except Exception:  # noqa: BLE001 - a odd config value must not break the window
+            when = "earlier"
+        if is_newer(tag):
+            self.update_status.configure(text=f"{tag} available")
+        else:
+            self.update_status.configure(text=f"up to date · checked {when}")
+
+    def check_updates(self) -> None:
+        """Ask GitHub for the newest release. The one deliberate network call."""
+        if getattr(self, "_updating", False):
+            return
+        self._updating = True
+        self.update_btn.configure(text="Checking…", state="disabled")
+        self.update_status.configure(text="asking github.com…")
+        self.log("checking github.com for a newer release…")
+
+        def work() -> None:
+            try:
+                info = latest_release()
+            except Exception as exc:  # noqa: BLE001 - defensive: latest_release should not raise
+                info = {"ok": False, "error": f"{type(exc).__name__}: {exc}", "via": ""}
+            self.q.put(("update", info))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update(self, info: dict) -> None:
+        self._updating = False
+        self.update_btn.configure(text="Check for updates", state="normal")
+
+        if not info.get("ok"):
+            reason = update_error_hint(info.get("error"))
+            self.update_status.configure(text="check failed")
+            self.log(f"update check failed: {reason}")
+            self._update_dialog(
+                "No answer from GitHub",
+                "adbBridge could not check for a new release.\n\n"
+                f"     {reason}\n\n"
+                "Nothing else is affected: transfers run entirely on your LAN and\n"
+                "need no internet. This check is only about new versions.",
+                "",
+            )
+            return
+
+        tag = info.get("tag") or "?"
+        self.cfg["latest_release"] = tag
+        self.cfg["update_checked"] = int(time.time())
+        save_config(self.cfg)
+
+        if info.get("newer"):
+            self.update_status.configure(text=f"{tag} is available")
+            self.log(f"update available: {tag} (you are on {VERSION})")
+            verdict = f"A newer release is available: {tag}. You are on {VERSION}."
+        else:
+            self.update_status.configure(text=f"up to date ({VERSION})")
+            self.log(f"no update needed: {tag or VERSION} is the newest release")
+            verdict = f"You already have the newest release ({VERSION})."
+
+        lines = [verdict]
+        stamp = info.get("published")
+        head = f"{tag}" + (" (pre-release)" if info.get("prerelease") else "")
+        if stamp:
+            head += f" · published {stamp}"
+        lines.insert(0, head)
+
+        assets = info.get("assets") or []
+        if assets:
+            lines.append("")
+            lines.append("Files in this release:")
+            for asset in assets[:6]:
+                size = human_size(int(asset.get("size") or 0))
+                lines.append(f"   • {asset.get('name')}  ({size})")
+        lines.append("")
+        lines.append(via_note(info.get("via") or ""))
+        self._update_dialog(
+            f"adbBridge {VERSION} · updates",
+            "\n".join(lines),
+            info.get("url") or RELEASES_PAGE,
+        )
+
+    def _update_dialog(self, title: str, body: str, url: str) -> None:
+        existing = getattr(self, "_update_win", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            return
+
+        win = tk.Toplevel(self)
+        self._update_win = win
+        win.title("Updates")
+        win.transient(self)
+        win.resizable(False, False)
+
+        outer = ttk.Frame(win, padding=PAD)
+        outer.pack(fill="both", expand=True)
+        ttk.Label(outer, text=title, style="Head.TLabel").pack(anchor="w")
+        ttk.Label(outer, text=body, wraplength=470, justify="left").pack(anchor="w", pady=(8, 10))
+
+        btns = ttk.Frame(outer)
+        btns.pack(fill="x", pady=(6, 0))
+        if url:
+            ttk.Button(btns, text="Open release page", style="Go.TButton",
+                       command=lambda: self._open_release(url)).pack(side="left")
+        ttk.Button(btns, text="Close", command=win.destroy).pack(side="right")
+
+        # Same as the pairing dialog: let Tk measure it, then only position it.
+        win.update_idletasks()
+        w = max(win.winfo_reqwidth(), 460)
+        x = self.winfo_rootx() + max(0, (self.winfo_width() - w) // 2)
+        y = self.winfo_rooty() + 60
+        win.geometry(f"+{x}+{y}")
+        win.lift()
+
+    def _open_release(self, url: str) -> None:
+        if open_in_browser(url):
+            self.log("opened the release page in your browser")
+        else:
+            self.log(f"no browser opened - the link is {url}")
 
     # ---------------- tray / lifecycle ----------------
 
