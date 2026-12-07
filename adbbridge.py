@@ -32,7 +32,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 APP_NAME = "adbBridge"
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 IS_WINDOWS = sys.platform == "win32"
 
 # Windows needs CREATE_NO_WINDOW so no console flashes behind the GUI. On POSIX

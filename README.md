@@ -25,12 +25,12 @@ and double-click it. There is nothing to install.
 
 **Linux** — take `adbBridge-…-linux-x86_64`, make it executable, run it:
 
-    chmod +x adbBridge-0.4.1-linux-x86_64
-    ./adbBridge-0.4.1-linux-x86_64
+    chmod +x adbBridge-0.5.0-linux-x86_64
+    ./adbBridge-0.5.0-linux-x86_64
 
 To get a menu entry (user level, no sudo):
 
-    install -Dm755 adbBridge-0.4.1-linux-x86_64 ~/.local/bin/adbBridge
+    install -Dm755 adbBridge-0.5.0-linux-x86_64 ~/.local/bin/adbBridge
     cp adbBridge.desktop ~/.local/share/applications/
     cp app.png ~/.local/share/icons/hicolor/256x256/apps/adbBridge.png
 
@@ -269,6 +269,14 @@ Every device path is now quoted through `shq()` — `stat`, `ls`, `mkdir`, `rm` 
 `cat >` target.
 
 ## Status
+
+v0.5.0 — **Check for updates** in the top-right corner. It reads the newest release from
+github.com, compares it with the version you are running and lists the files you can
+download. It tries anonymously first, so a public repo works for anyone; if the repo is
+private it uses a token from the environment or a `gh` that is already signed in on that
+machine. Failures come back as plain words — offline, rate-limited, private — because the
+check is optional and nothing else about the app needs internet. The last result is kept,
+so the window opens showing `up to date · checked 07.12. 16:45` without going online again.
 
 v0.4.1 — Linux port. Same app on X11 desktops: `build_linux.sh` produces
 `dist/adbBridge`, settings live in `~/.config/adbBridge`. Drag-and-drop moves
