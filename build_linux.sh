@@ -14,8 +14,11 @@ if [ ! -x .venv/bin/python ]; then
     echo "Creating venv (.venv)…"
     python3 -m venv --system-site-packages .venv   # keep system Tk + Tcl
 fi
-.venv/bin/pip install -q --upgrade pip
-.venv/bin/pip install -q -r requirements.txt pyinstaller
+# `-m pip`, not `.venv/bin/pip`: the console scripts carry an absolute shebang,
+# so they break the moment the folder is moved or copied. The python binary and
+# site-packages are relative, so going through them keeps working.
+.venv/bin/python -m pip install -q --upgrade pip
+.venv/bin/python -m pip install -q -r requirements.txt pyinstaller
 
 echo "Generating app.png…"
 .venv/bin/python adbbridge.py --make-icon app.png
