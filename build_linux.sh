@@ -30,5 +30,5 @@ fi
 
 echo
 echo "Done: dist/adbBridge"
-echo "Install for the desktop (optional):"
-echo "    sudo cp dist/adbBridge /usr/local/bin/ && sudo cp app.png /usr/share/icons/hicolor/256x256/apps/adbBridge.png && sudo cp adbBridge.desktop /usr/share/applications/"
+echo "Install into the desktop menu (user level, no sudo):"
+echo "    cp dist/adbBridge ~/.local/bin/ && cp app.png ~/.local/share/icons/hicolor/256x256/apps/adbBridge.png && cp adbBridge.desktop ~/.local/share/applications/"

@@ -18,6 +18,14 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+
+# The gi/Gtk3 hook (pulled in by pystray's AppIndicator backend) collects the
+# whole system icon/cursor theme collection — hundreds of MB of 34 MB cursors.
+# The app draws its own icon with PIL and needs none of it.
+_JUNK_PREFIXES = ("share/icons", "share/cursors", "share/themes", "share/gtk-3.0",
+                  "share/glib-2.0", "share/sounds", "share/backgrounds")
+a.datas = [d for d in a.datas if not str(d[0]).startswith(_JUNK_PREFIXES)]
+a.binaries = [d for d in a.binaries if not str(d[0]).startswith(_JUNK_PREFIXES)]
 pyz = PYZ(a.pure)
 
 exe = EXE(

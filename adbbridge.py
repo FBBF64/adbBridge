@@ -976,7 +976,9 @@ def probe_devices(adb: str) -> list[Device]:
 
 class AdbBridge(tk.Tk):
     def __init__(self) -> None:
-        super().__init__()
+        # className sets WM_CLASS so the desktop environment can match this
+        # window to adbBridge.desktop ("Tk" would collide with every Tk app).
+        super().__init__(className=APP_NAME)
         self.cfg = load_config()
         self.adb = self.cfg.get("adb") or find_adb()
         self.aapt2 = find_aapt2()
