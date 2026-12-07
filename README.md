@@ -2,7 +2,7 @@
 
 Phone and PC, one click.
 
-<p align="center"><img src="docs/screenshot.png" alt="adbBridge main window: device, send, install, activity" width="540"></p>
+<p align="center"><img src="docs/screenshot.png" alt="adbBridge main window: device, send, install, activity" width="520"></p>
 
 A small Windows and Linux app that talks to your Android phone over the local network. It exists
 because sending a freshly built APK to the phone should not involve opening another app,
