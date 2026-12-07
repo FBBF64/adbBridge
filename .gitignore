@@ -3,4 +3,5 @@ build/
 dist/
 __pycache__/
 *.pyc
-app.png
+# app.png is tracked on purpose: it is the README header image and the desktop
+# icon. build_linux.sh regenerates it, so expect a diff after a build.

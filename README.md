@@ -2,9 +2,44 @@
 
 Phone and PC, one click.
 
-A small Windows app that talks to your Android phone over the local network. It exists
+<p align="center"><img src="docs/screenshot.png" alt="adbBridge main window: device, send, install, activity" width="540"></p>
+
+A small Windows and Linux app that talks to your Android phone over the local network. It exists
 because sending a freshly built APK to the phone should not involve opening another app,
 waiting for a device to be discovered, and confirming twice on two devices.
+
+## Requirements
+
+| | |
+| --- | --- |
+| **Computer** | Windows 10/11, or an X11 Linux desktop (tested on Cinnamon) |
+| **Phone** | Android with Developer options → **Wireless debugging** on. USB debugging works too |
+| **Needed** | `adb` from Android platform-tools: on PATH, in `~/Android/Sdk/platform-tools`, or `ANDROID_HOME` set |
+| **Optional** | `aapt2` (Android build-tools). Without it the APK version line and **Launch app** are skipped |
+| **Not needed** | Python, an installer, an account, or an internet connection |
+
+## Install
+
+**Windows** — take `adbBridge-…-windows-x86_64.exe` from the [latest release](releases/latest)
+and double-click it. There is nothing to install.
+
+**Linux** — take `adbBridge-…-linux-x86_64`, make it executable, run it:
+
+    chmod +x adbBridge-0.4.1-linux-x86_64
+    ./adbBridge-0.4.1-linux-x86_64
+
+To get a menu entry (user level, no sudo):
+
+    install -Dm755 adbBridge-0.4.1-linux-x86_64 ~/.local/bin/adbBridge
+    cp adbBridge.desktop ~/.local/share/applications/
+    cp app.png ~/.local/share/icons/hicolor/256x256/apps/adbBridge.png
+
+**From source** — see [Building the exe](#building-the-exe) for Windows and
+[Running on Linux](#running-on-linux) below.
+
+**Staying current** — the **Check for updates** button in the top-right corner reads the
+release list from github.com and offers the release page. It is the only network call the app
+makes, it uploads nothing, and every other feature works without internet.
 
 ## Why it exists
 
@@ -335,6 +370,7 @@ Planned:
 
 ## Notes
 
-- No relay, no cloud, no internet: everything is on your LAN.
+- No relay, no cloud: every transfer happens on your LAN. The one exception is the optional
+  **Check for updates** button, which only reads the release list from github.com.
 - Pairing is one-time and pinned to the peer's key; nothing else is trusted.
 - Received filenames are sanitised before they touch the disk.
