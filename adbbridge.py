@@ -156,7 +156,7 @@ def save_config(cfg: dict) -> None:
 
 # --------------------------------------------------------------------------
 # releases - the only part of the app that touches the internet, and only
-# when the user presses "Check for updates". Nothing is sent up: this reads.
+# when the user asks for it in the about dialog. Nothing is sent up: this reads.
 # --------------------------------------------------------------------------
 
 # Change this (or set ADDBRIDGE_REPO) to follow your own fork's releases.
@@ -1220,6 +1220,15 @@ class AdbBridge(tk.Tk):
         outer = ttk.Frame(self, padding=PAD)
         outer.pack(fill="both", expand=True)
 
+        # A quiet corner: one link, and it is where the version, the license and
+        # the update check live. A button here read as the window's primary
+        # action, which it is not.
+        head = ttk.Frame(outer)
+        head.pack(fill="x", pady=(0, 2))
+        about_link = ttk.Label(head, text="about", style="Link.TLabel", cursor="hand2")
+        about_link.pack(side="right")
+        about_link.bind("<Button-1>", lambda _e: self.open_about())
+
         # --- device ---
         dev_box = ttk.LabelFrame(outer, text=" Device ", padding=10)
         dev_box.pack(fill="x")
@@ -1424,17 +1433,8 @@ class AdbBridge(tk.Tk):
                     self._on_pair_found(payload)
                 elif kind == "ui_show":
                     self.show_window()
-                elif kind == "ui_install":
-                    self.show_window()
-                    self.refresh_builds()
-                    self.install()
-                elif kind == "ui_updates":
-                    # From the tray, possibly with the window hidden: the dialog
-                    # brings the window back when it needs a parent.
-                    self.check_updates()
                 elif kind == "ui_quit":
-                    self.quit_app()
-                    return
+                    self._confirm_exit()
         except queue.Empty:
             pass
         self._drain_drops()
@@ -2234,10 +2234,11 @@ class AdbBridge(tk.Tk):
 
     def check_updates(self) -> None:
         """Ask GitHub for the newest release. The one deliberate network call.
-        Reached from the tray menu, so it has no button of its own."""
+        Reached from the About dialog, which is where its answer is written."""
         if getattr(self, "_updating", False):
             return
         self._updating = True
+        self._about_check_ready(running=True)
         self.log("checking github.com for a newer release…")
 
         def work() -> None:
@@ -2252,11 +2253,12 @@ class AdbBridge(tk.Tk):
     def _on_update(self, info: dict) -> None:
         self._updating = False
         via = info.get("via") or "github.com"
+        self._about_check_ready()
 
         if not info.get("ok"):
             reason = update_error_hint(info.get("error"))
             self.log(f"update check failed: {reason} (via {via})")
-            self._update_dialog("Could not reach GitHub", reason, "")
+            self._set_about_verdict(f"Could not reach GitHub: {reason}")
             return
 
         tag = info.get("tag") or f"v{VERSION}"
@@ -2265,16 +2267,16 @@ class AdbBridge(tk.Tk):
         self.cfg["update_checked"] = int(time.time())
         save_config(self.cfg)
 
-        # One line is the whole dialog: the release page has the files, the notes
-        # and the dates, and the link goes straight there.
+        # The verdict is one line, and it lives in the About dialog. The release
+        # page has the files, the notes and the dates; the link goes there.
         if info.get("newer"):
             self.log(f"update available: {tag} (you are on v{VERSION}, via {via})")
             self._offer_update(tag, url)
-            self._update_dialog("", f"A newer version is ready ({tag}).", url)
+            self._set_about_verdict(f"A newer version is ready ({tag}).")
         else:
             self.log(f"no update needed: {tag} is the newest release (via {via})")
             self._hide_update_offer()
-            self._update_dialog("", f"You are up to date ({tag}).", url)
+            self._set_about_verdict(f"You are up to date ({tag}).")
 
     def _place_dialog(self, win: tk.Toplevel, min_w: int) -> None:
         """Measure, place, then show - in that order.
@@ -2293,40 +2295,71 @@ class AdbBridge(tk.Tk):
         win.deiconify()
         win.lift()
 
-    def _update_dialog(self, title: str, body: str, url: str) -> None:
-        existing = getattr(self, "_update_win", None)
+    def open_about(self) -> None:
+        """Everything there is to know about this app, in one small dialog."""
+        existing = getattr(self, "_about_win", None)
         if existing is not None and existing.winfo_exists():
             existing.lift()
             return
 
         if self.state() == "withdrawn":
-            # The check is in the tray menu, so this can arrive with no window
-            # to sit on. Bring it back rather than orphan the dialog.
             self.deiconify()
 
         win = tk.Toplevel(self)
-        self._update_win = win
-        win.title("adbBridge · updates")
+        self._about_win = win
+        win.title(f"{APP_NAME} {VERSION} · about")
         win.transient(self)
         win.resizable(False, False)
         win.withdraw()
 
         outer = ttk.Frame(win, padding=PAD)
         outer.pack(fill="both", expand=True)
-        if title:
-            ttk.Label(outer, text=title, style="Head.TLabel").pack(anchor="w")
-        ttk.Label(outer, text=body, wraplength=430, justify="left").pack(
-            anchor="w", pady=(0 if title else 2, 12))
+        ttk.Label(outer, text=f"{APP_NAME} {VERSION}", style="Head.TLabel").pack(anchor="w")
+        ttk.Label(outer, text="Phone and PC, one click, no cable.",
+                  style="Sub.TLabel").pack(anchor="w", pady=(2, 0))
+        ttk.Label(outer, text="MIT license. No relay, no cloud: transfers stay on your LAN.",
+                  style="Sub.TLabel", wraplength=400, justify="left").pack(anchor="w", pady=(2, 0))
+
+        self._about_verdict = ttk.Label(outer, text="", style="Sub.TLabel",
+                                        wraplength=400, justify="left")
+        self._about_verdict.pack(anchor="w", pady=(12, 0))
+        self._set_about_verdict()          # from the cache: opening this never goes online
 
         row = ttk.Frame(outer)
-        row.pack(fill="x", pady=(6, 0))
-        if url:
-            link = ttk.Label(row, text="release page", style="Link.TLabel", cursor="hand2")
-            link.pack(side="left")
-            link.bind("<Button-1>", lambda _e, u=url: self._open_release(u))
+        row.pack(fill="x", pady=(10, 0))
+        self._about_check = ttk.Label(row, text="check for updates", style="Link.TLabel",
+                                      cursor="hand2")
+        self._about_check.pack(side="left")
+        self._about_check.bind("<Button-1>", lambda _e: self.check_updates())
+        release_link = ttk.Label(row, text="release page", style="Link.TLabel", cursor="hand2")
+        release_link.pack(side="left", padx=(18, 0))
+        release_link.bind("<Button-1>", lambda _e: self._open_release(RELEASES_PAGE))
         ttk.Button(row, text="Close", command=win.destroy).pack(side="right")
 
-        self._place_dialog(win, 340)
+        self._place_dialog(win, 380)
+
+    def _set_about_verdict(self, text: str | None = None) -> None:
+        """The release line inside About. Read from config unless told otherwise."""
+        if text is None:
+            tag = self.cfg.get("latest_release")
+            stamp = self.cfg.get("update_checked")
+            if not tag or not stamp:
+                text = "Never checked for a newer release."
+            elif is_newer(tag):
+                text = f"A newer version is ready ({tag})."
+            else:
+                text = f"You are up to date (v{VERSION})."
+        verdict = getattr(self, "_about_verdict", None)
+        if verdict is not None and verdict.winfo_exists():
+            verdict.configure(text=text)
+
+    def _about_check_ready(self, running: bool = False) -> None:
+        """The link that starts the check, in both of its states."""
+        link = getattr(self, "_about_check", None)
+        if link is None or not link.winfo_exists():
+            return
+        link.configure(text="checking…" if running else "check for updates",
+                       cursor="watch" if running else "hand2")
 
     def _open_release(self, url: str) -> None:
         if open_in_browser(url):
@@ -2346,12 +2379,15 @@ class AdbBridge(tk.Tk):
             return
 
         image = build_icon_image(64)
+        # Two items, and on Linux both clicks open this menu: the appindicator
+        # backend sets HAS_DEFAULT_ACTION = False, so a tray icon there cannot
+        # tell left from right. "Show" therefore has to stay in the menu - a
+        # window minimised to the tray with only "Exit" to come back to could
+        # never be restored except by starting a second instance. On Windows a
+        # single left click activates the default item, which is this one.
         menu = pystray.Menu(
             pystray.MenuItem("Show adbBridge", self._tray_show, default=True),
-            pystray.MenuItem("Install newest build", self._tray_install),
-            pystray.MenuItem("Check for updates", self._tray_updates),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Exit", self._tray_exit),
+            pystray.MenuItem("Exit…", self._tray_exit),
         )
         self.tray = pystray.Icon(APP_NAME, image, APP_NAME, menu)
         threading.Thread(target=self.tray.run, daemon=True).start()
@@ -2361,13 +2397,8 @@ class AdbBridge(tk.Tk):
     def _tray_show(self, *_args) -> None:
         self.q.put(("ui_show", None))
 
-    def _tray_install(self, *_args) -> None:
-        self.q.put(("ui_install", None))
-
-    def _tray_updates(self, *_args) -> None:
-        self.q.put(("ui_updates", None))
-
     def _tray_exit(self, *_args) -> None:
+        # The tray is one careless click from ending the app, so it asks first.
         self.q.put(("ui_quit", None))
 
     def minimize_to_tray(self) -> None:
@@ -2393,6 +2424,42 @@ class AdbBridge(tk.Tk):
         # Coming back from the tray is usually "I built something new" — rescan,
         # but keep the current pick if it is still there.
         self.refresh_builds(preserve=True)
+
+    def _confirm_exit(self) -> None:
+        """The tray's Exit… asks first: one careless click should not end the app."""
+        existing = getattr(self, "_exit_win", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            return
+
+        win = tk.Toplevel(self)
+        self._exit_win = win
+        win.title(f"{APP_NAME} · exit")
+        win.transient(self)
+        win.resizable(False, False)
+        win.withdraw()
+
+        outer = ttk.Frame(win, padding=PAD)
+        outer.pack(fill="both", expand=True)
+        ttk.Label(outer, text="Exit adbBridge?", style="Head.TLabel").pack(anchor="w")
+        if self.busy:
+            # The one case where the answer is not obvious: something is mid-flight.
+            ttk.Label(outer, text="A transfer is in progress - exiting will stop it.",
+                      style="Sub.TLabel", wraplength=360, justify="left").pack(
+                      anchor="w", pady=(4, 0))
+
+        row = ttk.Frame(outer)
+        row.pack(fill="x", pady=(14, 0))
+        ttk.Button(row, text="Stay", command=win.destroy).pack(side="left")
+        ttk.Button(row, text="Exit ", style="Go.TButton", command=self._do_exit).pack(side="right")
+
+        self._place_dialog(win, 300)
+
+    def _do_exit(self) -> None:
+        win = getattr(self, "_exit_win", None)
+        if win is not None and win.winfo_exists():
+            win.destroy()
+        self.quit_app()
 
     def quit_app(self) -> None:
         save_config(self.cfg)
