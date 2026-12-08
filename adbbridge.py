@@ -1214,23 +1214,13 @@ class AdbBridge(tk.Tk):
         outer = ttk.Frame(self, padding=PAD)
         outer.pack(fill="both", expand=True)
 
+        # The title bar already says "adbBridge 0.5.0", so this row carries
+        # nothing but the update check, pinned to the top-right corner.
         head = ttk.Frame(outer)
-        head.pack(fill="x")
-
-        # Title on the left, the update check pinned to the top-right corner.
-        head_left = ttk.Frame(head)
-        head_left.pack(side="left", fill="x", expand=True)
-        ttk.Label(head_left, text=APP_NAME, style="Head.TLabel").pack(anchor="w")
-        ttk.Label(head_left, text="Phone and PC, one click.", style="Sub.TLabel").pack(anchor="w", pady=(0, 10))
-
-        head_right = ttk.Frame(head)
-        head_right.pack(side="right", anchor="ne")
-        self.update_btn = ttk.Button(head_right, text="Check for updates",
+        head.pack(fill="x", pady=(0, 2))
+        self.update_btn = ttk.Button(head, text="Check for updates",
                                      command=self.check_updates)
-        self.update_btn.pack(anchor="e")
-        self.update_status = ttk.Label(head_right, text="", style="Sub.TLabel")
-        self.update_status.pack(anchor="e", pady=(3, 0))
-        self._restore_update_note()
+        self.update_btn.pack(side="right")
 
         # --- device ---
         dev_box = ttk.LabelFrame(outer, text=" Device ", padding=10)
@@ -1264,7 +1254,7 @@ class AdbBridge(tk.Tk):
         self.drop_zone = tk.Label(
             send_box,
             text="Drop files here   —   or click to choose",
-            height=3,
+            height=2,
             relief="groove",
             bd=1,
             bg="#f5f8ff",
@@ -1275,7 +1265,6 @@ class AdbBridge(tk.Tk):
         self.drop_zone.bind("<Button-1>", lambda _e: self.pick_files())
         self.drop_zone.bind("<Enter>", lambda _e: self.drop_zone.configure(bg="#e8f0ff"))
         self.drop_zone.bind("<Leave>", lambda _e: self.drop_zone.configure(bg="#f5f8ff"))
-        self._update_drop_text()
 
         # Streaming is ~1.4x faster but saturates the phone, so progress updates
         # stop arriving. Both are offered because the trade-off is the user's.
@@ -1317,8 +1306,8 @@ class AdbBridge(tk.Tk):
         self.install_btn.pack(side="left")
         self.launch_btn = ttk.Button(act, text="Launch app", command=self.launch_app, state="disabled")
         self.launch_btn.pack(side="left", padx=(8, 0))
+        # Packed only when there is something to say about the build folder.
         self.folder_label = ttk.Label(build_box, text="", style="Sub.TLabel")
-        self.folder_label.pack(anchor="w", pady=(8, 0))
 
         # --- log ---
         log_box = ttk.LabelFrame(outer, text=" Activity ", padding=8)
@@ -1344,6 +1333,9 @@ class AdbBridge(tk.Tk):
                    command=self.minimize_to_tray).pack(side="left")
         ttk.Button(bottom, text="Exit ", width=8, padding=(10, 5),
                    command=self.quit_app).pack(side="right")
+
+        # Last, because it writes to the Activity log built above.
+        self._restore_update_note()
 
     def _max_height(self) -> int:
         return max(420, self.winfo_screenheight() - 90)
@@ -1847,13 +1839,6 @@ class AdbBridge(tk.Tk):
         self._dest_map = mapping
         self.dest_combo.configure(values=labels)
         self.dest_var.set(current)
-        self._update_drop_text(dest)
-
-    def _update_drop_text(self, dest: str | None = None) -> None:
-        target = dest or self.cfg.get("dest") or DEFAULT_DEST
-        zone = getattr(self, "drop_zone", None)
-        if zone is not None:
-            zone.configure(text=f"Drop files here   —   or click to choose\n{target}")
 
     def _on_dest_selected(self, _evt=None) -> None:
         dest = getattr(self, "_dest_map", {}).get(self.dest_var.get())
@@ -2060,8 +2045,14 @@ class AdbBridge(tk.Tk):
         if not self.apk_paths:
             self.apk_combo.configure(values=[])
             self.apk_combo.set("No .apk found — pick a folder")
-            self.folder_label.configure(text=folder or "No build folder chosen yet.")
+            # The path earns its line only when it explains an empty dropdown.
+            self.folder_label.configure(
+                text=f"Nothing found in {folder}" if folder else "No build folder chosen yet.")
+            self.folder_label.pack(anchor="w", pady=(8, 0))
             self.selected_apk = None
+            # This can run after _fit_window has already sized the window, and
+            # the line we just packed makes the form taller than that size.
+            self._grow_to_fit()
             return
         labels = [f"{p.name}   ·   {human_time(p.stat().st_mtime)}" for p in self.apk_paths]
         self.apk_combo.configure(values=labels)
@@ -2074,7 +2065,9 @@ class AdbBridge(tk.Tk):
                     break
         self.apk_combo.current(index)
         self.selected_apk = self.apk_paths[index]
-        self.folder_label.configure(text=folder)
+        # A folder that works needs no label: the dropdown is the answer. The
+        # path is in the Activity log whenever it changed.
+        self.folder_label.pack_forget()
 
     def reload_builds(self) -> None:
         """Rescan the build folder on demand; a new build appears without touching Folder…"""
@@ -2107,6 +2100,7 @@ class AdbBridge(tk.Tk):
         if folder:
             self.cfg["build_dir"] = folder
             save_config(self.cfg)
+            self.log(f"build folder is now {folder}")
             self.refresh_builds()
 
     def choose_apk_file(self) -> None:
@@ -2120,7 +2114,7 @@ class AdbBridge(tk.Tk):
         save_config(self.cfg)
         self.selected_apk = Path(path)
         self.apk_combo.set(f"{Path(path).name}   ·   (chosen file)")
-        self.log(f"selected {Path(path).name}")
+        self.log(f"selected {Path(path).name} from {Path(path).parent}")
 
     # ---------------- actions ----------------
 
@@ -2208,19 +2202,16 @@ class AdbBridge(tk.Tk):
     # ---------------- updates ----------------
 
     def _restore_update_note(self) -> None:
-        """Show the last known result from config; never goes online by itself."""
+        """Mention a newer release the last check found. Never goes online."""
         tag = self.cfg.get("latest_release")
         stamp = self.cfg.get("update_checked")
-        if not tag or not stamp:
+        if not tag or not stamp or not is_newer(tag):
             return
         try:
             when = human_time(float(stamp))
-        except Exception:  # noqa: BLE001 - a odd config value must not break the window
+        except Exception:  # noqa: BLE001 - an odd config value must not break the window
             when = "earlier"
-        if is_newer(tag):
-            self.update_status.configure(text=f"{tag} available")
-        else:
-            self.update_status.configure(text=f"up to date · checked {when}")
+        self.log(f"{tag} is available - you are on v{VERSION} (last checked {when})")
 
     def check_updates(self) -> None:
         """Ask GitHub for the newest release. The one deliberate network call."""
@@ -2228,7 +2219,6 @@ class AdbBridge(tk.Tk):
             return
         self._updating = True
         self.update_btn.configure(text="Checking…", state="disabled")
-        self.update_status.configure(text="asking github.com…")
         self.log("checking github.com for a newer release…")
 
         def work() -> None:
@@ -2247,7 +2237,6 @@ class AdbBridge(tk.Tk):
 
         if not info.get("ok"):
             reason = update_error_hint(info.get("error"))
-            self.update_status.configure(text="check failed")
             self.log(f"update check failed: {reason} (via {via})")
             self._update_dialog("Could not reach GitHub", reason, "")
             return
@@ -2260,12 +2249,10 @@ class AdbBridge(tk.Tk):
         # One line is the whole dialog: the release page has the files, the notes
         # and the dates, and the button goes straight there.
         if info.get("newer"):
-            self.update_status.configure(text=f"{tag} is available")
             self.log(f"update available: {tag} (you are on v{VERSION}, via {via})")
             self._update_dialog("", f"A newer version is ready ({tag}).",
                                 info.get("url") or RELEASES_PAGE)
         else:
-            self.update_status.configure(text=f"up to date ({VERSION})")
             self.log(f"no update needed: {tag} is the newest release (via {via})")
             self._update_dialog("", f"You are up to date ({tag}).",
                                 info.get("url") or RELEASES_PAGE)
