@@ -282,19 +282,7 @@ def latest_release() -> dict:
     return {
         "ok": True,
         "tag": tag,
-        "name": (data.get("name") or tag).strip(),
         "url": data.get("html_url") or RELEASES_PAGE,
-        "prerelease": bool(data.get("prerelease")),
-        "published": (data.get("published_at") or "")[:10],
-        "notes": (data.get("body") or "").strip(),
-        "assets": [
-            {
-                "name": a.get("name") or "file",
-                "size": int(a.get("size") or 0),
-                "url": a.get("browser_download_url") or "",
-            }
-            for a in (data.get("assets") or [])
-        ],
         "newer": bool(tag) and is_newer(tag),
         "via": via,
     }
@@ -310,17 +298,6 @@ def open_in_browser(url: str) -> bool:
         return bool(webbrowser.open(url))
     except Exception:  # noqa: BLE001
         return False
-
-
-def via_note(via: str) -> str:
-    """Say how the check reached GitHub, without leaking implementation words."""
-    if via == "github.com (token)":
-        return "Checked github.com using a GitHub sign-in already on this computer."
-    if via == "gh cli":
-        return "Checked github.com through the gh command on this computer."
-    if via == "github.com":
-        return "Checked github.com. No sign-in was used."
-    return f"Checked {via}." if via else "Checked github.com."
 
 
 def find_adb() -> str | None:
@@ -2266,56 +2243,32 @@ class AdbBridge(tk.Tk):
     def _on_update(self, info: dict) -> None:
         self._updating = False
         self.update_btn.configure(text="Check for updates", state="normal")
+        via = info.get("via") or "github.com"
 
         if not info.get("ok"):
             reason = update_error_hint(info.get("error"))
             self.update_status.configure(text="check failed")
-            self.log(f"update check failed: {reason}")
-            self._update_dialog(
-                "No answer from GitHub",
-                "adbBridge could not check for a new release.\n\n"
-                f"     {reason}\n\n"
-                "Nothing else is affected: transfers run entirely on your LAN and\n"
-                "need no internet. This check is only about new versions.",
-                "",
-            )
+            self.log(f"update check failed: {reason} (via {via})")
+            self._update_dialog("Could not reach GitHub", reason, "")
             return
 
-        tag = info.get("tag") or "?"
+        tag = info.get("tag") or f"v{VERSION}"
         self.cfg["latest_release"] = tag
         self.cfg["update_checked"] = int(time.time())
         save_config(self.cfg)
 
+        # One line is the whole dialog: the release page has the files, the notes
+        # and the dates, and the button goes straight there.
         if info.get("newer"):
             self.update_status.configure(text=f"{tag} is available")
-            self.log(f"update available: {tag} (you are on {VERSION})")
-            verdict = f"A newer release is available: {tag}. You are on {VERSION}."
+            self.log(f"update available: {tag} (you are on v{VERSION}, via {via})")
+            self._update_dialog("", f"A newer version is ready ({tag}).",
+                                info.get("url") or RELEASES_PAGE)
         else:
             self.update_status.configure(text=f"up to date ({VERSION})")
-            self.log(f"no update needed: {tag or VERSION} is the newest release")
-            verdict = f"You already have the newest release ({VERSION})."
-
-        lines = [verdict]
-        stamp = info.get("published")
-        head = f"{tag}" + (" (pre-release)" if info.get("prerelease") else "")
-        if stamp:
-            head += f" · published {stamp}"
-        lines.insert(0, head)
-
-        assets = info.get("assets") or []
-        if assets:
-            lines.append("")
-            lines.append("Files in this release:")
-            for asset in assets[:6]:
-                size = human_size(int(asset.get("size") or 0))
-                lines.append(f"   • {asset.get('name')}  ({size})")
-        lines.append("")
-        lines.append(via_note(info.get("via") or ""))
-        self._update_dialog(
-            f"adbBridge {VERSION} · updates",
-            "\n".join(lines),
-            info.get("url") or RELEASES_PAGE,
-        )
+            self.log(f"no update needed: {tag} is the newest release (via {via})")
+            self._update_dialog("", f"You are up to date ({tag}).",
+                                info.get("url") or RELEASES_PAGE)
 
     def _update_dialog(self, title: str, body: str, url: str) -> None:
         existing = getattr(self, "_update_win", None)
@@ -2325,14 +2278,16 @@ class AdbBridge(tk.Tk):
 
         win = tk.Toplevel(self)
         self._update_win = win
-        win.title("Updates")
+        win.title("adbBridge · updates")
         win.transient(self)
         win.resizable(False, False)
 
         outer = ttk.Frame(win, padding=PAD)
         outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text=title, style="Head.TLabel").pack(anchor="w")
-        ttk.Label(outer, text=body, wraplength=470, justify="left").pack(anchor="w", pady=(8, 10))
+        if title:
+            ttk.Label(outer, text=title, style="Head.TLabel").pack(anchor="w")
+        ttk.Label(outer, text=body, wraplength=430, justify="left").pack(
+            anchor="w", pady=(0 if title else 2, 12))
 
         btns = ttk.Frame(outer)
         btns.pack(fill="x", pady=(6, 0))
@@ -2343,7 +2298,7 @@ class AdbBridge(tk.Tk):
 
         # Same as the pairing dialog: let Tk measure it, then only position it.
         win.update_idletasks()
-        w = max(win.winfo_reqwidth(), 460)
+        w = max(win.winfo_reqwidth(), 380)
         x = self.winfo_rootx() + max(0, (self.winfo_width() - w) // 2)
         y = self.winfo_rooty() + 60
         win.geometry(f"+{x}+{y}")
