@@ -144,8 +144,6 @@ Needs `adb` on PATH or in `~/Android/Sdk/platform-tools` (or `ANDROID_HOME` set)
 `aapt2` (Android build-tools) is optional: without it the version line and
 **Launch app** after an install are skipped; everything else works.
 
-Linux notes:
-
 ## Where it keeps things
 
     %APPDATA%\adbBridge\config.json          (Windows)
