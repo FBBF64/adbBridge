@@ -18,7 +18,8 @@ A small Windows and Linux app that talks to your Android phone over the local ne
 
 ## Install
 
-**Windows** — take `adbBridge-…-windows-x86_64.exe` from the [latest release](releases/latest)
+**Windows** — take `adbBridge-…-windows-x86_64.exe` from the
+[latest release](https://github.com/FBBF64/adbBridge/releases/latest)
 and double-click it. There is nothing to install.
 
 **Linux** — take `adbBridge-…-linux-x86_64`, make it executable, run it:
