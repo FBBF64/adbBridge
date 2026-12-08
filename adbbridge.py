@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import filedialog, font as tkfont, ttk
 
 APP_NAME = "adbBridge"
 VERSION = "0.5.0"
@@ -1210,17 +1210,15 @@ class AdbBridge(tk.Tk):
         style.configure("Sub.TLabel", foreground="#666")
         style.configure("Sect.TLabel", font=UI_BOLD, foreground="#555")
         style.configure("Go.TButton", font=UI_BOLD_10)
+        # A link, not a button: same family and size as the dialog's other text,
+        # only underlined and coloured, so it reads as optional rather than primary.
+        base = tkfont.nametofont("TkDefaultFont")
+        style.configure("Link.TLabel",
+                        font=(base.actual("family"), base.actual("size"), "underline"),
+                        foreground="#1b5e9c")
 
         outer = ttk.Frame(self, padding=PAD)
         outer.pack(fill="both", expand=True)
-
-        # The title bar already says "adbBridge 0.5.0", so this row carries
-        # nothing but the update check, pinned to the top-right corner.
-        head = ttk.Frame(outer)
-        head.pack(fill="x", pady=(0, 2))
-        self.update_btn = ttk.Button(head, text="Check for updates",
-                                     command=self.check_updates)
-        self.update_btn.pack(side="right")
 
         # --- device ---
         dev_box = ttk.LabelFrame(outer, text=" Device ", padding=10)
@@ -1268,10 +1266,12 @@ class AdbBridge(tk.Tk):
 
         # Streaming is ~1.4x faster but saturates the phone, so progress updates
         # stop arriving. Both are offered because the trade-off is the user's.
+        # The label stays bare: _on_fast_toggled spells out the trade-off in the
+        # Activity log at the moment the choice is actually made.
         self.fast_var = tk.BooleanVar(value=self.cfg.get("transport", "stream") == "stream")
         self.fast_check = ttk.Checkbutton(
             send_box,
-            text="Fast mode — streams the file, progress updates rarely",
+            text="Fast mode",
             variable=self.fast_var,
             command=self._on_fast_toggled,
         )
@@ -1333,6 +1333,10 @@ class AdbBridge(tk.Tk):
                    command=self.minimize_to_tray).pack(side="left")
         ttk.Button(bottom, text="Exit ", width=8, padding=(10, 5),
                    command=self.quit_app).pack(side="right")
+        # Deliberately not packed: _offer_update() shows it only when a check
+        # found something newer, and the check itself lives in the tray menu.
+        self.update_offer = ttk.Button(bottom, text="", padding=(10, 5),
+                                       command=self._open_release_page)
 
         # Last, because it writes to the Activity log built above.
         self._restore_update_note()
@@ -1424,6 +1428,10 @@ class AdbBridge(tk.Tk):
                     self.show_window()
                     self.refresh_builds()
                     self.install()
+                elif kind == "ui_updates":
+                    # From the tray, possibly with the window hidden: the dialog
+                    # brings the window back when it needs a parent.
+                    self.check_updates()
                 elif kind == "ui_quit":
                     self.quit_app()
                     return
@@ -1625,6 +1633,7 @@ class AdbBridge(tk.Tk):
         win.title("Pair with your phone")
         win.transient(self)
         win.resizable(False, False)
+        win.withdraw()
 
         outer = ttk.Frame(win, padding=PAD)
         outer.pack(fill="both", expand=True)
@@ -1674,11 +1683,7 @@ class AdbBridge(tk.Tk):
 
         # Let Tk size the dialog to its contents; computing the height by hand
         # clipped the button row at 175% display scaling. Only place it.
-        win.update_idletasks()
-        w = max(win.winfo_reqwidth(), 500)
-        x = self.winfo_rootx() + max(0, (self.winfo_width() - w) // 2)
-        y = self.winfo_rooty() + 60
-        win.geometry(f"+{x}+{y}")
+        self._place_dialog(win, 500)
 
         entry.focus_set()
         win.after(150, self._pair_poll)
@@ -2044,11 +2049,15 @@ class AdbBridge(tk.Tk):
         self._known_apks = {str(p) for p in scan_apks(folder, limit=500)}
         if not self.apk_paths:
             self.apk_combo.configure(values=[])
-            self.apk_combo.set("No .apk found — pick a folder")
-            # The path earns its line only when it explains an empty dropdown.
-            self.folder_label.configure(
-                text=f"Nothing found in {folder}" if folder else "No build folder chosen yet.")
-            self.folder_label.pack(anchor="w", pady=(8, 0))
+            # One message per state, not the same one twice: the dropdown says
+            # what is missing, the line below says only where it looked.
+            if folder:
+                self.apk_combo.set("No .apk found")
+                self.folder_label.configure(text=f"Nothing found in {folder}")
+                self.folder_label.pack(anchor="w", pady=(8, 0))
+            else:
+                self.apk_combo.set("No build folder yet")
+                self.folder_label.pack_forget()
             self.selected_apk = None
             # This can run after _fit_window has already sized the window, and
             # the line we just packed makes the form taller than that size.
@@ -2202,23 +2211,33 @@ class AdbBridge(tk.Tk):
     # ---------------- updates ----------------
 
     def _restore_update_note(self) -> None:
-        """Mention a newer release the last check found. Never goes online."""
+        """Offer the release the last check found. Never goes online by itself."""
         tag = self.cfg.get("latest_release")
         stamp = self.cfg.get("update_checked")
-        if not tag or not stamp or not is_newer(tag):
-            return
-        try:
-            when = human_time(float(stamp))
-        except Exception:  # noqa: BLE001 - an odd config value must not break the window
-            when = "earlier"
-        self.log(f"{tag} is available - you are on v{VERSION} (last checked {when})")
+        if tag and stamp and is_newer(tag):
+            self._offer_update(tag)
+
+    def _offer_update(self, tag: str, url: str = "") -> None:
+        """The only trace a check leaves in the window: one footer button, and
+        only while there is something to offer. Steady state shows nothing."""
+        self._release_url = url or RELEASES_PAGE
+        self.update_offer.configure(text=f"{tag} available ")
+        if not self.update_offer.winfo_ismapped():
+            self.update_offer.pack(side="right", padx=(0, 8))
+        self._grow_to_fit()
+
+    def _hide_update_offer(self) -> None:
+        self.update_offer.pack_forget()
+
+    def _open_release_page(self) -> None:
+        self._open_release(getattr(self, "_release_url", RELEASES_PAGE))
 
     def check_updates(self) -> None:
-        """Ask GitHub for the newest release. The one deliberate network call."""
+        """Ask GitHub for the newest release. The one deliberate network call.
+        Reached from the tray menu, so it has no button of its own."""
         if getattr(self, "_updating", False):
             return
         self._updating = True
-        self.update_btn.configure(text="Checking…", state="disabled")
         self.log("checking github.com for a newer release…")
 
         def work() -> None:
@@ -2232,7 +2251,6 @@ class AdbBridge(tk.Tk):
 
     def _on_update(self, info: dict) -> None:
         self._updating = False
-        self.update_btn.configure(text="Check for updates", state="normal")
         via = info.get("via") or "github.com"
 
         if not info.get("ok"):
@@ -2242,20 +2260,38 @@ class AdbBridge(tk.Tk):
             return
 
         tag = info.get("tag") or f"v{VERSION}"
+        url = info.get("url") or RELEASES_PAGE
         self.cfg["latest_release"] = tag
         self.cfg["update_checked"] = int(time.time())
         save_config(self.cfg)
 
         # One line is the whole dialog: the release page has the files, the notes
-        # and the dates, and the button goes straight there.
+        # and the dates, and the link goes straight there.
         if info.get("newer"):
             self.log(f"update available: {tag} (you are on v{VERSION}, via {via})")
-            self._update_dialog("", f"A newer version is ready ({tag}).",
-                                info.get("url") or RELEASES_PAGE)
+            self._offer_update(tag, url)
+            self._update_dialog("", f"A newer version is ready ({tag}).", url)
         else:
             self.log(f"no update needed: {tag} is the newest release (via {via})")
-            self._update_dialog("", f"You are up to date ({tag}).",
-                                info.get("url") or RELEASES_PAGE)
+            self._hide_update_offer()
+            self._update_dialog("", f"You are up to date ({tag}).", url)
+
+    def _place_dialog(self, win: tk.Toplevel, min_w: int) -> None:
+        """Measure, place, then show - in that order.
+
+        Placing after the window is mapped let the WM draw it once in its own
+        spot before our position took effect: a hop too quick to read but real.
+        Held withdrawn until then, so nothing is ever drawn in the wrong place.
+        Only the position is set - the size stays Tk's, because these dialogs
+        change their own text and a fixed size would clip what comes next.
+        """
+        win.update_idletasks()
+        w = max(win.winfo_reqwidth(), min_w)
+        x = self.winfo_rootx() + max(0, (self.winfo_width() - w) // 2)
+        y = self.winfo_rooty() + 60
+        win.geometry(f"+{x}+{y}")
+        win.deiconify()
+        win.lift()
 
     def _update_dialog(self, title: str, body: str, url: str) -> None:
         existing = getattr(self, "_update_win", None)
@@ -2263,11 +2299,17 @@ class AdbBridge(tk.Tk):
             existing.lift()
             return
 
+        if self.state() == "withdrawn":
+            # The check is in the tray menu, so this can arrive with no window
+            # to sit on. Bring it back rather than orphan the dialog.
+            self.deiconify()
+
         win = tk.Toplevel(self)
         self._update_win = win
         win.title("adbBridge · updates")
         win.transient(self)
         win.resizable(False, False)
+        win.withdraw()
 
         outer = ttk.Frame(win, padding=PAD)
         outer.pack(fill="both", expand=True)
@@ -2276,20 +2318,15 @@ class AdbBridge(tk.Tk):
         ttk.Label(outer, text=body, wraplength=430, justify="left").pack(
             anchor="w", pady=(0 if title else 2, 12))
 
-        btns = ttk.Frame(outer)
-        btns.pack(fill="x", pady=(6, 0))
+        row = ttk.Frame(outer)
+        row.pack(fill="x", pady=(6, 0))
         if url:
-            ttk.Button(btns, text="Open release page", style="Go.TButton",
-                       command=lambda: self._open_release(url)).pack(side="left")
-        ttk.Button(btns, text="Close", command=win.destroy).pack(side="right")
+            link = ttk.Label(row, text="release page", style="Link.TLabel", cursor="hand2")
+            link.pack(side="left")
+            link.bind("<Button-1>", lambda _e, u=url: self._open_release(u))
+        ttk.Button(row, text="Close", command=win.destroy).pack(side="right")
 
-        # Same as the pairing dialog: let Tk measure it, then only position it.
-        win.update_idletasks()
-        w = max(win.winfo_reqwidth(), 380)
-        x = self.winfo_rootx() + max(0, (self.winfo_width() - w) // 2)
-        y = self.winfo_rooty() + 60
-        win.geometry(f"+{x}+{y}")
-        win.lift()
+        self._place_dialog(win, 340)
 
     def _open_release(self, url: str) -> None:
         if open_in_browser(url):
@@ -2312,6 +2349,7 @@ class AdbBridge(tk.Tk):
         menu = pystray.Menu(
             pystray.MenuItem("Show adbBridge", self._tray_show, default=True),
             pystray.MenuItem("Install newest build", self._tray_install),
+            pystray.MenuItem("Check for updates", self._tray_updates),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Exit", self._tray_exit),
         )
@@ -2325,6 +2363,9 @@ class AdbBridge(tk.Tk):
 
     def _tray_install(self, *_args) -> None:
         self.q.put(("ui_install", None))
+
+    def _tray_updates(self, *_args) -> None:
+        self.q.put(("ui_updates", None))
 
     def _tray_exit(self, *_args) -> None:
         self.q.put(("ui_quit", None))

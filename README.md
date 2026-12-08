@@ -36,9 +36,10 @@ To get a menu entry (user level, no sudo):
 **From source** — see [Building the exe](#building-the-exe) for Windows and
 [Running on Linux](#running-on-linux) below.
 
-**Staying current** — the **Check for updates** button in the top-right corner reads the
-release list from github.com and offers the release page. It is the only network call the app
-makes, it uploads nothing, and every other feature works without internet.
+**Staying current** — right-click the tray icon and choose **Check for updates**. It reads the
+release list from github.com and is the only network call the app makes; it uploads nothing,
+and every other feature works without internet. When a check finds something newer, a
+`v0.6.0 available` button appears at the bottom of the window until you update.
 
 ## Why it exists
 
@@ -82,21 +83,21 @@ Buttons:
 
 | Button | What it does |
 |---|---|
-| Refresh | Re-scan for the phone |
+| Refresh (Device) | Re-scan for the phone |
 | Pair phone… | Pair this PC with the phone (6-digit code) |
 | Save to | Where files go on the phone (remembered) |
 | Browse phone… | See the phone's folders and files; pick a destination, or copy files to the PC |
 | Drop box | Drop files on it, or click to choose files |
 | Folder… | Point at the folder where your builds land (remembered) |
 | File… | Pick one specific .apk from anywhere |
-| Refresh | Rescan the build folder — a new build appears without pressing Folder… again |
+| Refresh (Install a build) | Rescan the build folder — a new build appears without pressing Folder… again |
 | Install on phone | Install the selected .apk |
 | Launch app | Start the app on the phone after installing |
 | Minimize to tray | Close the window, keep running in the notification area |
 | Exit | Quit |
 
 Closing the window with the X also sends it to the tray. Right-click the tray icon for
-Show / Install newest build / Exit.
+Show / Install newest build / Check for updates / Exit.
 
 ## Pairing the phone once
 
@@ -153,6 +154,6 @@ Needs `adb` on PATH or in `~/Android/Sdk/platform-tools` (or `ANDROID_HOME` set)
 ## Notes
 
 - No relay, no cloud: every transfer happens on your LAN. The one exception is the optional
-  **Check for updates** button, which only reads the release list from github.com.
+  update check in the tray menu, which only reads the release list from github.com.
 - Pairing is one-time and pinned to the peer's key; nothing else is trusted.
 - Received filenames are sanitised before they touch the disk.
