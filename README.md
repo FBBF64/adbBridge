@@ -63,8 +63,8 @@ Double-click `adbBridge.exe` (or `python adbbridge.py` while developing).
 The Activity log shows what happened, in plain language, so there is a record of the
 failure instead of a console window that vanishes.
 
-If adb loses track of the phone — which happens whenever wireless debugging re-randomises its port, the app reconnects by
-itself and logs "reconnected to the phone".
+If adb loses track of the phone — which happens whenever wireless debugging re-randomises
+its port — the app reconnects by itself and logs "reconnected to the phone".
 
 ### Sending files
 
@@ -73,6 +73,10 @@ folders, and **Browse phone…** lists the real folders on the device so you don
 type a path. The chosen folder is remembered.
 
 **"Sent" means the file is on the phone**.
+
+**Fast mode** is ticked by default: the file is streamed, which measured about 1.4x faster,
+but the progress bar then updates rarely because the phone is saturated. Untick it to use
+`adb push`, which reports progress about once a second. The choice is remembered.
 
 ### Copying files from the phone
 
