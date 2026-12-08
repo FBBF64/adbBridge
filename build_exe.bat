@@ -14,16 +14,32 @@ echo  Building adbBridge.exe
 echo ============================================================
 echo.
 
-where python >nul 2>nul
-if errorlevel 1 (
-    echo ERROR: "python" was not found on PATH.
-    goto :failed
+REM Build with the project's own .venv when it exists. Otherwise "python" on
+REM PATH may well be a different interpreter, and PyInstaller installed for one
+REM Python cannot see the packages installed for another.
+set "PY=python"
+if exist ".venv\Scripts\python.exe" (
+    set "PY=.venv\Scripts\python.exe"
+    echo Using .venv
+) else (
+    echo No .venv found - using "python" from PATH
+)
+echo.
+
+if not exist ".venv\Scripts\python.exe" (
+    where python >nul 2>nul
+    if errorlevel 1 (
+        echo ERROR: "python" was not found on PATH.
+        echo        Create the venv first:
+        echo            py -3 -m venv .venv
+        goto :failed
+    )
 )
 
-python -m PyInstaller --version >nul 2>nul
+"%PY%" -m PyInstaller --version >nul 2>nul
 if errorlevel 1 (
-    echo ERROR: PyInstaller is not installed.  Run:
-    echo     pip install pyinstaller
+    echo ERROR: PyInstaller is not installed for %PY%.  Run:
+    echo     %PY% -m pip install -r requirements.txt pyinstaller
     goto :failed
 )
 
@@ -42,7 +58,7 @@ if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 
 echo Building ^(this takes a minute or two^)...
-python -m PyInstaller ^
+"%PY%" -m PyInstaller ^
     --noconfirm --clean --onefile --windowed ^
     --name adbBridge ^
     --icon app.ico ^

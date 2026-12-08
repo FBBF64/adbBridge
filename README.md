@@ -133,9 +133,25 @@ identical but need different fixes:
 
 ## Building the exe
 
+Once, to set up:
+
+    py -3 -m venv .venv
+    .venv\Scripts\python -m pip install -r requirements.txt pyinstaller
+
+Then, every time:
+
     build_exe.bat
 
 Produces `dist\adbBridge.exe`, a single file you can copy anywhere.
+`build_exe.bat` uses `.venv\Scripts\python.exe` when the venv exists, so it
+always builds with the Python that actually has PyInstaller. PyInstaller does
+not need to be in `requirements.txt` — nothing the app imports at runtime
+comes from it.
+
+`requirements.txt` also brings in `tkinterdnd2`, which the app only imports on
+Linux: on Windows, files dragged from Explorer are caught by a Win32 drop target
+registered with ctypes, so that package is along for the ride and nothing is
+missing without it.
 
 ## Running on Linux
 
