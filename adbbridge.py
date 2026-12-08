@@ -2273,7 +2273,9 @@ class AdbBridge(tk.Tk):
         else:
             self.log(f"no update needed: {tag} is the newest release (via {via})")
             self._hide_update_offer()
-            self._set_about_verdict(f"You are up to date ({tag}).")
+            # Your own version, not the tag: while a dev build runs ahead of
+            # everything published, "up to date (v0.5.0)" reads like a downgrade.
+            self._set_about_verdict(f"You are up to date (v{VERSION}).")
 
     def _place_dialog(self, win: tk.Toplevel, min_w: int) -> None:
         """Measure, place, then show - in that order.
