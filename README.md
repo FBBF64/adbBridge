@@ -24,12 +24,12 @@ and double-click it. There is nothing to install.
 
 **Linux** — take `adbBridge-…-linux-x86_64`, make it executable, run it:
 
-    chmod +x adbBridge-0.5.0-linux-x86_64
-    ./adbBridge-0.5.0-linux-x86_64
+    chmod +x adbBridge-0.6.0-linux-x86_64
+    ./adbBridge-0.6.0-linux-x86_64
 
 To get a menu entry (user level, no sudo):
 
-    install -Dm755 adbBridge-0.5.0-linux-x86_64 ~/.local/bin/adbBridge
+    install -Dm755 adbBridge-0.6.0-linux-x86_64 ~/.local/bin/adbBridge
     cp adbBridge.desktop ~/.local/share/applications/
     cp app.png ~/.local/share/icons/hicolor/256x256/apps/adbBridge.png
 
