@@ -84,7 +84,7 @@ Buttons:
 
 | Button | What it does |
 |---|---|
-| about | Version and license, and the update check |
+| about | Version and license, and the update check — bottom left |
 | Refresh (Device) | Re-scan for the phone |
 | Pair phone… | Pair this PC with the phone (6-digit code) |
 | Save to | Where files go on the phone (remembered) |
@@ -95,7 +95,6 @@ Buttons:
 | Refresh (Install a build) | Rescan the build folder — a new build appears without pressing Folder… again |
 | Install on phone | Install the selected .apk |
 | Launch app | Start the app on the phone after installing |
-| Minimize to tray | Close the window, keep running in the notification area |
 | Exit | Quit |
 
 Closing the window with the X also sends it to the tray. The tray icon's menu holds

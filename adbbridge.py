@@ -1220,15 +1220,6 @@ class AdbBridge(tk.Tk):
         outer = ttk.Frame(self, padding=PAD)
         outer.pack(fill="both", expand=True)
 
-        # A quiet corner: one link, and it is where the version, the license and
-        # the update check live. A button here read as the window's primary
-        # action, which it is not.
-        head = ttk.Frame(outer)
-        head.pack(fill="x", pady=(0, 2))
-        about_link = ttk.Label(head, text="about", style="Link.TLabel", cursor="hand2")
-        about_link.pack(side="right")
-        about_link.bind("<Button-1>", lambda _e: self.open_about())
-
         # --- device ---
         dev_box = ttk.LabelFrame(outer, text=" Device ", padding=10)
         dev_box.pack(fill="x")
@@ -1261,7 +1252,7 @@ class AdbBridge(tk.Tk):
         self.drop_zone = tk.Label(
             send_box,
             text="Drop files here   —   or click to choose",
-            height=2,
+            height=3,
             relief="groove",
             bd=1,
             bg="#f5f8ff",
@@ -1335,11 +1326,17 @@ class AdbBridge(tk.Tk):
         # --- bottom ---
         bottom = ttk.Frame(outer)
         bottom.pack(fill="x", pady=(10, 0))
+        # The link is where the version, the license and the update check live.
+        # It took the place of the Minimize to tray button, which only repeated
+        # what closing the window already does: WM_DELETE_WINDOW calls the same
+        # minimize_to_tray, and the tray menu brings the window back. Pack
+        # centres it against the taller Exit button, so no padding is needed.
+        about_link = ttk.Label(bottom, text="about", style="Link.TLabel", cursor="hand2")
+        about_link.pack(side="left")
+        about_link.bind("<Button-1>", lambda _e: self.open_about())
         # At 125/150/175% display scaling Tk 9 measures ttk button labels a
         # pixel or two short and clips the final glyph. A trailing space costs
         # nothing and gives the layout the slack it needs.
-        ttk.Button(bottom, text="Minimize to tray ", width=18, padding=(10, 5),
-                   command=self.minimize_to_tray).pack(side="left")
         ttk.Button(bottom, text="Exit ", width=8, padding=(10, 5),
                    command=self.quit_app).pack(side="right")
         # Deliberately not packed: _offer_update() shows it only when a check
