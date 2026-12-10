@@ -1,10 +1,10 @@
 # adbBridge
 
-Phone and PC, one click, no cable.
+Simple GUI for wireless adb.
 
 <p align="center"><img src="docs/screenshot.png" alt="adbBridge main window: device, send, install, activity" width="520"></p>
 
-A small Windows and Linux app that talks to your Android phone over the local network. GUI version of adb CLI with file transfer and apk install/launch from computer.
+A small Windows and Linux tool that connects to your Android phone over the local network. GUI version of adb CLI with file transfer and apk install/launch from computer.
 
 ## Requirements
 
@@ -36,11 +36,10 @@ To get a menu entry (user level, no sudo):
 **From source** — see [Building the exe](#building-the-exe) for Windows and
 [Running on Linux](#running-on-linux) below.
 
-**Staying current** — the **about** link in the top-right corner opens a small dialog that
+**Staying current** — the **about** link in the down-left corner opens a small dialog that
 says which release you are on and offers **check for updates**. That check reads the release
 list from github.com and is the only network call the app makes; it uploads nothing, and every
-other feature works without internet. When a check finds something newer, a
-`v0.6.0 available` button appears at the bottom of the window until you update.
+other feature works without internet.
 
 ## Why it exists
 
@@ -48,20 +47,19 @@ For everyone who does not like to input `adb` commands in a terminal. adbBridge 
 
 - it finds the phone and shows it automatically once it's paired and adb is turned on on the phone
 - it remembers the folder your builds land in and always offers the newest APK first
-- it remembers which phone you meant
+- it remembers the phone
 
 ## Using it
 
 Double-click `adbBridge.exe` (or `python adbbridge.py` while developing).
 
 1. Turn on **Wireless debugging** on the phone (Developer options). The phone shows up in
-   the app within a few seconds.
+   the app within a few seconds (need to pair once first).
 2. **Send files:** drag them onto the window, or click the drop box to choose.
 3. **Install a build:** pick one from the dropdown — the newest is preselected — then
    press **Install on phone**.
 
-The Activity log shows what happened, in plain language, so there is a record of the
-failure instead of a console window that vanishes.
+The Activity log shows what happened.
 
 If adb loses track of the phone — which happens whenever wireless debugging re-randomises
 its port — the app reconnects by itself and logs "reconnected to the phone".
@@ -98,7 +96,7 @@ Buttons:
 | File… | Pick one specific .apk from anywhere |
 | Refresh (Install a build) | Rescan the build folder — a new build appears without pressing Folder… again |
 | Install on phone | Install the selected .apk |
-| Launch app | Start the app on the phone after installing |
+| Launch app | Start the transferred app on the phone after installing |
 | Exit | Quit |
 
 Closing the window with the X also sends it to the tray. The tray icon's menu holds
